@@ -1,0 +1,42 @@
+workflows:
+  sidestore-ios:
+    name: SideStore iOS (LiveContainerSupport)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      vars:
+        CHANNEL: nightly
+        RELEASE_NAME: Nightly
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/org.swift.swiftpm
+    scripts:
+      - name: Init submodules
+        script: |
+          git submodule update --init --recursive
+          git submodule status --recursive
+      - name: Install ldid and xcbeautify
+        script: |
+          brew install ldid xcbeautify || brew link --overwrite ldid xcbeautify || true
+          ldid 2>&1 | head -n 2 || true
+          xcbeautify --version || true
+      - name: Setup version env
+        script: |
+          BUILD_NUM="${PROJECT_BUILD_NUMBER:-1}"
+          MARKETING_VERSION=$(python3 scripts/ci/workflow.py get-marketing-version)
+          SHORT_COMMIT=$(python3 scripts/ci/workflow.py commit-id)
+          NORMALIZED_VERSION=$(python3 scripts/ci/workflow.py compute-normalized "$MARKETING_VERSION" "$BUILD_NUM" "$SHORT_COMMIT")
+          python3 scripts/ci/workflow.py set-marketing-version "$NORMALIZED_VERSION"
+          echo "BUILD_NUM=$BUILD_NUM" >> $CM_ENV
+          echo "SHORT_COMMIT=$SHORT_COMMIT" >> $CM_ENV
+          echo "MARKETING_VERSION=$NORMALIZED_VERSION" >> $CM_ENV
+          echo "Version: $NORMALIZED_VERSION ($SHORT_COMMIT)"
+      - name: Build SideStore.ipa
+        script: |
+          python3 scripts/ci/workflow.py build
+          ls -lh SideStore.ipa
+          shasum -a 256 SideStore.ipa
+    artifacts:
+      - SideStore.ipa
+      - SideStore.dSYMs.zip
